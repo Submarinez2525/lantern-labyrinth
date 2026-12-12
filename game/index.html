@@ -53,7 +53,7 @@ let state='menu',diff=1,level=1,score=0,lives=3,timeLeft=0,elapsed=0,shake=0,fla
 let maze=null,player=null,wardens=[],gems=[],items=[],particles=[],floaters=[],seen=null,pathTarget=null;
 let keys={},muted=false,lastTs=0,best=+(localStorage.getItem('lantern-best')||0);
 document.getElementById('best').textContent=best?('Best score: '+best):'';
-let AC=null;function beep(f,d,type,g){if(muted)return;try{AC=AC||new(window.AudioContext||window.webkitAudioContext)();const o=AC.createOscillator(),gn=AC.createGain();o.type=type||'sine';o.frequency.value=f;gn.gain.setValueAtTime(g||.06,AC.currentTime);gn.gain.exponentialRampToValueAtTime(.0001,AC.currentTime+(d||.15));o.connect(gn).connect(AC.destination);o.start();o.stop(AC.currentTime+(d||.15))}catch(e){}}
+let AC=null;function beep(f,d,type,g){if(muted)return;try{AC=AC||new(window.AudioContext||window.webkitAudioContext)();if(AC.state==='suspended')AC.resume();const o=AC.createOscillator(),gn=AC.createGain();o.type=type||'sine';o.frequency.value=f;gn.gain.setValueAtTime(g||.06,AC.currentTime);gn.gain.exponentialRampToValueAtTime(.0001,AC.currentTime+(d||.15));o.connect(gn).connect(AC.destination);o.start();o.stop(AC.currentTime+(d||.15))}catch(e){}}
 const sfx={gem:()=>{beep(880,.12);setTimeout(()=>beep(1320,.15),60)},key:()=>{[523,659,784,1046].forEach((f,i)=>setTimeout(()=>beep(f,.18,'triangle',.07),i*80))},
 hurt:()=>beep(140,.3,'sawtooth',.08),gate:()=>{[392,523,659,784,1046].forEach((f,i)=>setTimeout(()=>beep(f,.3,'triangle',.07),i*110))},
 power:()=>beep(660,.25,'triangle',.07),step:()=>beep(220+Math.random()*40,.04,'sine',.012),dash:()=>beep(440,.12,'sawtooth',.03)};
@@ -95,7 +95,7 @@ function startLevel(lv){
  maze=genMaze(cols,rows,9871+lv*131+diff*17);
  const far=farCells(maze,0,0,8,6);
  const gate=far[0]||[cols-1,rows-1],keyC=far[1]||[cols-1,0];
- player={x:.5,y:.5,vx:0,vy:0,r:.30,face:1,walk:0,hasKey:false,invuln:0,star:0,dashCd:0,stepT:0};
+ player={x:.5,y:.5,vx:0,vy:0,r:.30,face:1,walk:0,hasKey:false,invuln:0,star:0,dashCd:0,stepT:0,clickPath:[]};
  maze.gate=gate;maze.key=keyC;
  seen=new Set();pathTarget=null;particles=[];floaters=[];
  const gemN=8+lv*2;gems=[];
@@ -121,13 +121,16 @@ function gameOver(win){state='end';if(score>best){best=score;localStorage.setIte
  document.getElementById('end').classList.remove('hidden');if(win)sfx.gate();else sfx.hurt()}
 // ---- movement with wall collision (circle vs cell walls) ----
 function collide(e,dt){
- const c=maze.cells[clamp(Math.floor(e.y),0,maze.rows-1)][clamp(Math.floor(e.x),0,maze.cols-1)];
- e.x+=e.vx*dt;e.y+=e.vy*dt;
- const cx=Math.floor(e.x),cy=Math.floor(e.y),cell=maze.cells[clamp(cy,0,maze.rows-1)][clamp(cx,0,maze.cols-1)];
- const fx=e.x-cx,fy=e.y-cy,r=e.r;
- if(cell.w[3]&&fx<r)e.x=cx+r; if(cell.w[1]&&fx>1-r)e.x=cx+1-r;
- if(cell.w[0]&&fy<r)e.y=cy+r; if(cell.w[2]&&fy>1-r)e.y=cy+1-r;
- e.x=clamp(e.x,r,maze.cols-r);e.y=clamp(e.y,r,maze.rows-r);
+ // sub-step so dash/lag spikes cannot tunnel through a wall in one frame
+ const steps=Math.max(1,Math.ceil(Math.hypot(e.vx,e.vy)*dt/.08)),sdt=dt/steps;
+ for(let i=0;i<steps;i++){
+  e.x+=e.vx*sdt;e.y+=e.vy*sdt;
+  const cx=Math.floor(e.x),cy=Math.floor(e.y),cell=maze.cells[clamp(cy,0,maze.rows-1)][clamp(cx,0,maze.cols-1)];
+  const fx=e.x-cx,fy=e.y-cy,r=e.r;
+  if(cell.w[3]&&fx<r)e.x=cx+r; if(cell.w[1]&&fx>1-r)e.x=cx+1-r;
+  if(cell.w[0]&&fy<r)e.y=cy+r; if(cell.w[2]&&fy>1-r)e.y=cy+1-r;
+  e.x=clamp(e.x,r,maze.cols-r);e.y=clamp(e.y,r,maze.rows-r);
+ }
 }
 function los(x0,y0,x1,y1){const steps=24;for(let i=1;i<steps;i++){const t=i/steps;
  const x=lerp(x0,x1,t),y=lerp(y0,y1,t),cx=Math.floor(x),cy=Math.floor(y);
@@ -348,7 +351,7 @@ document.querySelectorAll('#diff button').forEach(b=>b.onclick=()=>{diff=+b.data
 startLevel(3);state='menu';requestAnimationFrame(frame);
 // test hooks (used by automated playthrough; harmless in play)
 window.__maze={get state(){return state},get level(){return level},get score(){return score},
- get lives(){return lives},newGame,startLevel,update,
+ get lives(){return lives},newGame,startLevel,update,collide,
  get player(){return player},get maze(){return maze},get wardens(){return wardens},
  teleport(x,y){player.x=x;player.y=y},giveKey(){player.hasKey=true}};
 </script></body></html>
